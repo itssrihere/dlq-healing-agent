@@ -42,14 +42,30 @@ while read -r coords; do
 done < <(sed -n 's/^[[:space:]]*# expires-when-published:[[:space:]]*\([^[:space:]]*\).*/\1/p' .grype.yaml)
 [ "$expired" -eq 0 ] || exit 3
 
+# Runs one stage. A failure that is not a finding is retried (Docker pulls, the Grype database download and the Maven
+# downloads fail now and then on a fresh runner), and the last failure is reported as a GitHub annotation that names
+# the stage, so a red run says which step broke. Exit code 2 is Grype's "vulnerabilities found" and is never retried.
+stage() { # name command...
+  local name="$1" rc n=1; shift
+  while :; do
+    "$@" && return 0 || rc=$?
+    if [ "$rc" -eq 2 ] || [ "$n" -ge "${SCA_ATTEMPTS:-3}" ]; then
+      echo "::error title=SCA stage failed::$name exited $rc after $n attempt(s)"
+      return "$rc"
+    fi
+    echo "   $name exited $rc (attempt $n); retrying in ${SCA_RETRY_SECONDS:-15}s" >&2
+    n=$((n + 1)); sleep "${SCA_RETRY_SECONDS:-15}"
+  done
+}
+
 command -v docker >/dev/null || { echo "docker is required" >&2; exit 2; }
 
 # Always rebuild from clean: a stale SBOM left in target/ once reported an old library version.
-mvn -B -q clean package -DskipTests
+stage "Maven build" mvn -B -q clean package -DskipTests
 mkdir -p "$OUT" "$CACHE"
 
 echo "== SBOM from the built jar (Syft)"
-docker run --rm "${RUN_AS[@]}" -v "$PWD/target:/in:ro" -v "$PWD/$OUT:/out" "$SYFT_IMAGE" \
+stage "Syft SBOM" docker run --rm "${RUN_AS[@]}" -v "$PWD/target:/in:ro" -v "$PWD/$OUT:/out" "$SYFT_IMAGE" \
   "/in/$(basename "$JAR")" -o cyclonedx-json=/out/syft.cdx.json
 cp target/classes/META-INF/sbom/application.cdx.json "$OUT/maven.cdx.json"
 echo "   $OUT/syft.cdx.json  and  $OUT/maven.cdx.json"
@@ -57,7 +73,7 @@ echo "   $OUT/syft.cdx.json  and  $OUT/maven.cdx.json"
 status=0
 for sbom in syft.cdx.json maven.cdx.json; do
   echo "== Vulnerability scan of $sbom (Grype, fails on High or above)"
-  docker run --rm "${RUN_AS[@]}" -v "$PWD/$OUT:/in:ro" -v "$PWD/.grype.yaml:/config/.grype.yaml:ro" -v "$CACHE:/cache" \
+  stage "Grype scan of $sbom" docker run --rm "${RUN_AS[@]}" -v "$PWD/$OUT:/in:ro" -v "$PWD/.grype.yaml:/config/.grype.yaml:ro" -v "$CACHE:/cache" \
     -e GRYPE_DB_CACHE_DIR=/cache "$GRYPE_IMAGE" "sbom:/in/$sbom" -c /config/.grype.yaml || status=$?
 done
 
