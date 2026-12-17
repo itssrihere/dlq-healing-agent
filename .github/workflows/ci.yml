@@ -32,8 +32,19 @@ jobs:
 
       # The wrapper downloads Maven and checks it against the SHA-256 pinned in .mvn/wrapper. Running it here means a Maven
       # version bump without the matching checksum (which Dependabot cannot update on its own) fails the build visibly.
+      # Retried because the download from Maven Central fails now and then on a runner; the last error goes into an
+      # annotation, since CI logs cannot be read without a login. A wrong checksum fails every attempt the same way.
       - name: Check the Maven wrapper
-        run: ./mvnw -B -v
+        run: |
+          for attempt in 1 2 3; do
+            if ./mvnw -B -v >wrapper.log 2>&1; then cat wrapper.log; exit 0; fi
+            cat wrapper.log
+            echo "Maven wrapper check failed (attempt $attempt)" >&2
+            sleep 10
+          done
+          detail="$(tail -n 20 wrapper.log | tr -d '\r' | cut -c1-300 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+          echo "::error title=Maven wrapper check failed::3 attempts%0A$detail"
+          exit 1
 
       # The evaluation tables in the README are generated from docs/eval; this fails if someone edits a table or a report by hand.
       - name: Check the README evaluation tables
