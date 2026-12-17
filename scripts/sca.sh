@@ -43,14 +43,21 @@ done < <(sed -n 's/^[[:space:]]*# expires-when-published:[[:space:]]*\([^[:space
 [ "$expired" -eq 0 ] || exit 3
 
 # Runs one stage. A failure that is not a finding is retried (Docker pulls, the Grype database download and the Maven
-# downloads fail now and then on a fresh runner), and the last failure is reported as a GitHub annotation that names
-# the stage, so a red run says which step broke. Exit code 2 is Grype's "vulnerabilities found" and is never retried.
+# downloads fail now and then on a fresh runner). The output of every attempt is shown, and the last failure is reported
+# as a GitHub annotation that names the stage and carries the end of its output: CI logs cannot be read without a login,
+# annotations can. Exit code 2 is Grype's "vulnerabilities found" and is never retried.
 stage() { # name command...
-  local name="$1" rc n=1; shift
+  local name="$1" rc n=1 log tail_text; shift
+  log="$(mktemp)"
   while :; do
-    "$@" && return 0 || rc=$?
+    "$@" >"$log" 2>&1 && rc=0 || rc=$?
+    cat "$log"
+    [ "$rc" -eq 0 ] && { rm -f "$log"; return 0; }
     if [ "$rc" -eq 2 ] || [ "$n" -ge "${SCA_ATTEMPTS:-3}" ]; then
-      echo "::error title=SCA stage failed::$name exited $rc after $n attempt(s)"
+      # workflow commands need %, CR and LF escaped
+      tail_text="$(tail -n 25 "$log" | tr -d '\r' | cut -c1-300 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+      echo "::error title=SCA stage failed::$name exited $rc after $n attempt(s)%0A$tail_text"
+      rm -f "$log"
       return "$rc"
     fi
     echo "   $name exited $rc (attempt $n); retrying in ${SCA_RETRY_SECONDS:-15}s" >&2
@@ -58,10 +65,14 @@ stage() { # name command...
   done
 }
 
+# Maven's own network retries: more attempts per download and no reuse of connections the runner's network has dropped.
+MVN_NET=(-Dmaven.wagon.http.retryHandler.count=5 -Dmaven.wagon.httpconnectionManager.ttlSeconds=25
+         -Daether.connector.http.connectionMaxTtl=25)
+
 command -v docker >/dev/null || { echo "docker is required" >&2; exit 2; }
 
 # Always rebuild from clean: a stale SBOM left in target/ once reported an old library version.
-stage "Maven build" mvn -B -q clean package -DskipTests
+stage "Maven build" mvn -B -q "${MVN_NET[@]}" clean package -DskipTests
 mkdir -p "$OUT" "$CACHE"
 
 echo "== SBOM from the built jar (Syft)"
