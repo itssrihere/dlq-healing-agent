@@ -27,3 +27,24 @@ ignore:
   - vulnerability: GHSA-8jxr-pr72-r468
     package:
       name: mcp-core
+
+  # Spring Boot 3.5.16: GHSA-qrf8-rpgm-gx6r / CVE-2026-59414 (Critical), "request matchers may allow authorization bypass
+  # through trailing-slash path normalization". It affects the EndpointRequest and PathRequest matchers. This service
+  # uses neither: SecurityConfig matches plain path strings and ends in anyRequest().denyAll(), so a path that a rule
+  # missed is refused, not opened. Spring lists the fix as 3.5.18, which was not on Maven Central on 2026-12-23.
+  # expires-when-published: org.springframework.boot:spring-boot-autoconfigure:3.5.18
+  # scripts/sca.sh fails as soon as that version exists: upgrade Spring Boot, then delete these two entries.
+  - vulnerability: GHSA-qrf8-rpgm-gx6r
+    package:
+      name: spring-boot-autoconfigure
+  - vulnerability: GHSA-qrf8-rpgm-gx6r
+    package:
+      name: spring-boot-actuator-autoconfigure
+
+  # Spring Framework 6.2.19: GHSA-53cv-4frm-9p27 / CVE-2026-47889 (High on GitHub, Medium at Spring), the SameSite cookie
+  # attribute is dropped by the Jetty 12 Core reactive adapter. This service is Spring MVC on Tomcat: no WebFlux
+  # server, no Jetty. Spring lists 6.2.20 for Enterprise Support only; if it reaches Maven Central it can be adopted.
+  # expires-when-published: org.springframework:spring-web:6.2.20
+  - vulnerability: GHSA-53cv-4frm-9p27
+    package:
+      name: spring-web
