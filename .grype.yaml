@@ -48,3 +48,21 @@ ignore:
   - vulnerability: GHSA-53cv-4frm-9p27
     package:
       name: spring-web
+
+  # Spring Framework 6.2.19, three advisories published 2026-08 whose 6.2.x fix (6.2.20) is Enterprise Support only; the
+  # open-source fix is 7.0.9. None of the affected features is used by this service (Spring MVC on Tomcat with annotated
+  # controllers, scalar request parameters and Jackson-bound JSON bodies; no RouterFunction, no SSE, no WebSocket, no
+  # WebFlux server, no DataBinder on user-supplied property paths). Spring rates the first and third LOW.
+  #   GHSA-cqhh-73qg-8434 / CVE-2026-59313  spring-webmvc   SSE stream corruption in the functional framework
+  #   GHSA-96vf-qc2m-7q49 / CVE-2026-59282  spring-beans    unbounded list growth when binding property paths
+  #   GHSA-vw3r-pj6g-mjg8 / CVE-2026-47893  spring-webflux  request headers in WebSocket handshake exceptions
+  # expires-when-published: org.springframework:spring-webmvc:6.2.20
+  - vulnerability: GHSA-cqhh-73qg-8434
+    package:
+      name: spring-webmvc
+  - vulnerability: GHSA-96vf-qc2m-7q49
+    package:
+      name: spring-beans
+  - vulnerability: GHSA-vw3r-pj6g-mjg8
+    package:
+      name: spring-webflux
